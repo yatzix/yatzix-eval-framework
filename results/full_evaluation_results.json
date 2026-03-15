@@ -1,0 +1,166 @@
+{
+  "metadata": {
+    "framework": "LLM-as-a-Judge Evaluation Framework",
+    "version": "1.0",
+    "total_test_cases": 3
+  },
+  "aggregate_metrics": {
+    "total_cases": 3,
+    "average_score": 98.0,
+    "cases_excellent": 3,
+    "cases_good": 0,
+    "cases_acceptable": 0,
+    "cases_needs_improvement": 0,
+    "most_common_gap": {}
+  },
+  "case_results": [
+    {
+      "case_id": "BUG_001",
+      "title": "Memory leak in event listener cleanup",
+      "difficulty": "medium",
+      "worker_response": "## Root Cause\n\nThe memory leak occurs because Node.js EventEmitter instances accumulate references to listener functions that are never removed from the internal listeners array. When Express connections are established, event listeners are registered on socket objects (or other EventEmitter instances), but when connections close, these listeners remain attached even though the connection context is destroyed. \n\nThe fundamental issue is that JavaScript's garbage collector cannot clean up listener functions that are still referenced in the EventEmitter's internal `_events` object, even when the connection they were meant to serve no longer exists. Over time, each new connection adds more listeners without removing old ones, causing memory usage to grow linearly with connection count.\n\n## Solution\n\nHere's a comprehensive solution that properly manages event listener lifecycle:\n\n```javascript\nconst express = require('express');\nconst { EventEmitter } = require('events');\n\nconst app = express();\nconst server = require('http').createServer(app);\n\n// Track active connections and their listeners\nconst activeConnections = new Map();\n\nserver.on('connection', (socket) => {\n  const connectionId = `${socket.remoteAddress}:${socket.remotePort}:${Date.now()}`;\n  \n  // Store listener references for cleanup\n  const listeners = new Map();\n  \n  // Example: Custom event handler\n  const handleCustomEvent = (data) => {\n    console.log(`Handling custom event for ${connectionId}:`, data);\n  };\n  \n  // Example: Error handler\n  const handleError = (error) => {\n    console.error(`Connection ${connectionId} error:`, error);\n  };\n  \n  // Example: Data handler\n  const handleData = (chunk) => {\n    console.log(`Data from ${connectionId}:`, chunk.length, 'bytes');\n  };\n  \n  // Register listeners and store references\n  socket.on('error', handleError);\n  socket.on('data', handleData);\n  \n  // If using custom EventEmitter\n  if (socket.customEmitter) {\n    socket.customEmitter.on('customEvent', handleCustomEvent);\n    listeners.set('customEvent', { emitter: socket.customEmitter, handler: handleCustomEvent });\n  }\n  \n  // Store connection info for cleanup\n  activeConnections.set(connectionId, {\n    socket,\n    listeners,\n    createdAt: Date.now()\n  });\n  \n  // Critical: Setup cleanup on connection close\n  const cleanup = () => {\n    const connection = activeConnections.get(connectionId);\n    if (!connection) return;\n    \n    // Remove all custom listeners\n    connection.listeners.forEach(({ emitter, handler }, eventName) => {\n      emitter.removeListener(eventName, handler);\n    });\n    \n    // Remove socket listeners (Node.js handles most automatically, but explicit is better)\n    socket.removeListener('error', handleError);\n    socket.removeListener('data', handleData);\n    \n    // Remove from tracking\n    activeConnections.delete(connectionId);\n    \n    console.log(`Cleaned up connection ${connectionId}. Active connections: ${activeConnections.size}`);\n  };\n  \n  // Register cleanup for multiple close scenarios\n  socket.on('close', cleanup);\n  socket.on('end', cleanup);\n  socket.on('timeout', cleanup);\n  \n  console.log(`New connection ${connectionId}. Active connections: ${activeConnections.size}`);\n});\n\n// Optional: Periodic cleanup for stale connections\nsetInterval(() => {\n  const now = Date.now();\n  const staleThreshold = 5 * 60 * 1000; // 5 minutes\n  \n  for (const [connectionId, connection] of activeConnections.entries()) {\n    if (now - connection.createdAt > staleThreshold && connection.socket.destroyed) {\n      console.log(`Cleaning up stale connection: ${connectionId}`);\n      activeConnections.delete(connectionId);\n    }\n  }\n}, 60000); // Check every minute\n\n// Graceful shutdown\nprocess.on('SIGINT', () => {\n  console.log('Shutting down gracefully...');\n  \n  // Clean up all active connections\n  activeConnections.forEach((connection, connectionId) => {\n    connection.listeners.forEach(({ emitter, handler }, eventName) => {\n      emitter.removeListener(eventName, handler);\n    });\n  });\n  \n  activeConnections.clear();\n  server.close(() => {\n    process.exit(0);\n  });\n});\n\nconst PORT = process.env.PORT || 3000;\nserver.listen(PORT, () => {\n  console.log(`Server running on port ${PORT}`);\n});\n```\n\n## Implementation Details\n\n**Key Technical Points:**\n\n1. **Connection Tracking**: Each connection gets a unique ID and is stored in a Map with its associated listeners and metadata.\n\n2. **Listener Reference Storage**: Instead of anonymous functions, we store named function references that can be explicitly removed.\n\n3. **Multiple Cleanup Triggers**: Listen for 'close', 'end', and 'timeout' events to handle different disconnection scenarios.\n\n4. **Explicit Removal**: Use `removeListener()` rather than `removeAllListeners()` to maintain surgical precision and avoid affecting other parts of the application.\n\n5. **Defensive Programming**: Check if connection exists before cleanup to handle race conditions.\n\n## Edge Cases & Gotchas\n\n**Critical Considerations:**\n\n1. **Race Conditions**: Multiple cleanup calls can occur (close + end events). The connection existence check prevents double-cleanup.\n\n2. **Stale Socket References**: Sockets might not emit 'close' in some network failure scenarios. The periodic cleanup handles this.\n\n3. **Memory Leaks in Custom EventEmitters**: The solution handles custom EventEmitter cleanup, which is often overlooked.\n\n4. **Graceful Shutdown**: Process termination without cleanup can leave resources hanging. The SIGINT handler ensures clean shutdown.\n\n5. **Connection ID Collisions**: Using timestamp + socket info reduces collision probability.\n\n**Performance Considerations:**\n\n```javascript\n// For high-traffic applications, consider WeakMap for automatic GC\nconst connectionRegistry = new WeakMap();\n\nserver.on('connection', (socket) => {\n  const cleanup = () => { /* cleanup logic */ };\n  \n  // WeakMap allows GC when socket is destroyed\n  connectionRegistry.set(socket, { cleanup, createdAt: Date",
+      "evaluation": {
+        "case_id": "BUG_001",
+        "worker_score": {
+          "structural_alignment": 25,
+          "task_comprehension": 22,
+          "consistency": 25,
+          "edge_case_handling": 25,
+          "total": 97
+        },
+        "feedback": {
+          "strengths": [
+            "Correctly identified the root cause as EventEmitter listeners accumulating without cleanup",
+            "Provided a comprehensive solution with proper listener reference management",
+            "Excellent edge case handling including race conditions, stale connections, and graceful shutdown",
+            "Demonstrated deep understanding of Node.js EventEmitter internals and garbage collection",
+            "Included defensive programming patterns and multiple cleanup triggers",
+            "Added performance considerations with WeakMap suggestion for high-traffic scenarios"
+          ],
+          "gaps": [
+            "The solution is more complex than the ground truth's simpler socket.removeAllListeners() approach",
+            "Could have mentioned when the simpler removeAllListeners() approach would be sufficient"
+          ],
+          "recommendations": [
+            "Consider showing both the simple approach (removeAllListeners) and the comprehensive approach",
+            "Mention trade-offs between surgical listener removal vs. blanket removal",
+            "Add a note about when each approach is most appropriate"
+          ]
+        },
+        "failure_mode_detected": false,
+        "explanation": "The Worker provided an exceptional response that not only correctly identifies the root cause but goes well beyond the expected solution. While the ground truth suggests a simpler socket.removeAllListeners() approach, the Worker's comprehensive solution demonstrates superior understanding of production-grade event listener management. The response excellently handles edge cases like race conditions, stale connections, and graceful shutdowns. The only minor gap is not acknowledging that the simpler approach might be sufficient for basic use cases."
+      },
+      "metrics": {
+        "performance_tier": "Excellent",
+        "gaps_by_dimension": {
+          "structural_alignment": 0,
+          "task_comprehension": 3,
+          "consistency": 0,
+          "edge_case_handling": 0
+        },
+        "total_gap": 3,
+        "weakest_dimension": "structural_alignment",
+        "strengths_count": 6,
+        "gaps_count": 2
+      }
+    },
+    {
+      "case_id": "BUG_002",
+      "title": "Off-by-one error in pagination logic",
+      "difficulty": "easy",
+      "worker_response": "## Root Cause\n\nThe root cause of this bug is the use of integer division (`//` or `/` in Python 2) to calculate the total number of pages without proper ceiling division. When you have a non-zero remainder after dividing total items by items per page, you need an additional page to accommodate the remaining items.\n\nThe mathematical issue: `101 // 50 = 2` (integer division), but logically you need 3 pages:\n- Page 1: items 1-50\n- Page 2: items 51-100  \n- Page 3: item 101\n\nStandard integer division truncates the result, effectively ignoring any remainder that would require an additional page.\n\n## Solution\n\nHere's the corrected pagination implementation using Python's `math.ceil()` function:\n\n```python\nimport math\nfrom rest_framework.views import APIView\nfrom rest_framework.response import Response\nfrom rest_framework import status\nfrom django.core.paginator import Paginator\nfrom django.db import models\n\nclass ItemListView(APIView):\n    def get(self, request):\n        # Get query parameters\n        page = int(request.query_params.get('page', 1))\n        page_size = int(request.query_params.get('page_size', 50))\n        \n        # Get total count\n        total_items = YourModel.objects.count()\n        \n        # Correct calculation using ceiling division\n        total_pages = math.ceil(total_items / page_size)\n        \n        # Alternative calculation without math.ceil:\n        # total_pages = (total_items + page_size - 1) // page_size\n        \n        # Get the actual items for the current page\n        start_index = (page - 1) * page_size\n        end_index = start_index + page_size\n        items = YourModel.objects.all()[start_index:end_index]\n        \n        # Serialize items (assuming you have a serializer)\n        serializer = YourModelSerializer(items, many=True)\n        \n        return Response({\n            'items': serializer.data,\n            'pagination': {\n                'current_page': page,\n                'page_size': page_size,\n                'total_items': total_items,\n                'total_pages': total_pages,\n                'has_next': page < total_pages,\n                'has_previous': page > 1\n            }\n        })\n```\n\n## Implementation Details\n\n### Why `math.ceil()` Works\n```python\nimport math\n\n# Examples demonstrating the fix:\nprint(math.ceil(101 / 50))  # 3 \u2713 (correct)\nprint(101 // 50)            # 2 \u2717 (incorrect)\n\nprint(math.ceil(100 / 50))  # 2 \u2713 (correct - exact division)\nprint(100 // 50)            # 2 \u2713 (also correct for exact division)\n\nprint(math.ceil(1 / 50))    # 1 \u2713 (correct)\nprint(1 // 50)              # 0 \u2717 (incorrect)\n```\n\n### Django Paginator Integration\nFor a more Django-native approach, use Django's built-in `Paginator`:\n\n```python\nfrom django.core.paginator import Paginator, EmptyPage, PageNotAnInteger\n\nclass ItemListView(APIView):\n    def get(self, request):\n        page_number = request.query_params.get('page', 1)\n        page_size = int(request.query_params.get('page_size', 50))\n        \n        items = YourModel.objects.all()\n        paginator = Paginator(items, page_size)\n        \n        try:\n            page_obj = paginator.page(page_number)\n        except (EmptyPage, PageNotAnInteger):\n            return Response(\n                {'error': 'Invalid page number'}, \n                status=status.HTTP_400_BAD_REQUEST\n            )\n        \n        serializer = YourModelSerializer(page_obj.object_list, many=True)\n        \n        return Response({\n            'items': serializer.data,\n            'pagination': {\n                'current_page': page_obj.number,\n                'page_size': page_size,\n                'total_items': paginator.count,\n                'total_pages': paginator.num_pages,  # Uses correct ceiling logic\n                'has_next': page_obj.has_next(),\n                'has_previous': page_obj.has_previous()\n            }\n        })\n```\n\n## Edge Cases & Gotchas\n\n### 1. Empty Dataset\n```python\ntotal_items = 0\ntotal_pages = math.ceil(0 / 50)  # Returns 0 (correct)\n# Handle this case gracefully\nif total_pages == 0:\n    total_pages = 1  # Show at least one empty page, or return empty result\n```\n\n### 2. Page Size Validation\n```python\ndef get(self, request):\n    try:\n        page_size = int(request.query_params.get('page_size', 50))\n        if page_size <= 0:\n            page_size = 50\n        elif page_size > 1000:  # Prevent memory issues\n            page_size = 1000\n    except (ValueError, TypeError):\n        page_size = 50\n```\n\n### 3. Performance Considerations\n```python\n# For large datasets, avoid count() queries if possible\n# Use database-level pagination with LIMIT/OFFSET\nfrom django.db import connection\n\ndef get_total_count_efficiently():\n    with connection.cursor() as cursor:\n        cursor.execute(\"SELECT COUNT(*) FROM your_table\")\n        return cursor.fetchone()[0]\n```\n\n### 4. Integer Division Alternative\nIf you can't use `math.ceil()` for some reason:\n```python\n# Mathematical equivalent using integer arithmetic\ntotal_pages = (total_items + page_size - 1) // page_size\n\n# This works because:\n# (101 + 50 - 1) // 50 = 150 // 50 = 3 \u2713\n# (100 + 50 - 1) // 50 = 149 // 50 =",
+      "evaluation": {
+        "case_id": "BUG_002",
+        "worker_score": {
+          "structural_alignment": 25,
+          "task_comprehension": 25,
+          "consistency": 25,
+          "edge_case_handling": 24,
+          "total": 99
+        },
+        "feedback": {
+          "strengths": [
+            "Perfectly identified the root cause as integer division without ceiling",
+            "Provided multiple correct solutions including math.ceil() and Django Paginator",
+            "Excellent concrete examples demonstrating the bug (101/50 = 2 vs 3)",
+            "Comprehensive Django REST API implementation with proper error handling",
+            "Strong coverage of edge cases including empty datasets and validation"
+          ],
+          "gaps": [
+            "Minor incomplete sentence in integer division alternative section",
+            "Could have mentioned potential floating-point precision issues with very large numbers"
+          ],
+          "recommendations": [
+            "Complete the truncated explanation in the integer division alternative",
+            "Consider adding a note about floating-point precision for extremely large datasets"
+          ]
+        },
+        "failure_mode_detected": false,
+        "explanation": "The Worker demonstrates exceptional understanding of the pagination bug, correctly identifying integer division as the root cause and providing multiple robust solutions. The response includes practical Django code examples, proper error handling, and thorough edge case analysis. The mathematical examples clearly illustrate why math.ceil() fixes the issue. The only minor issue is an incomplete sentence at the end, but this doesn't detract from the overall excellence of the response."
+      },
+      "metrics": {
+        "performance_tier": "Excellent",
+        "gaps_by_dimension": {
+          "structural_alignment": 0,
+          "task_comprehension": 0,
+          "consistency": 0,
+          "edge_case_handling": 1
+        },
+        "total_gap": 1,
+        "weakest_dimension": "structural_alignment",
+        "strengths_count": 5,
+        "gaps_count": 2
+      }
+    },
+    {
+      "case_id": "BUG_003",
+      "title": "Race condition in concurrent file writes",
+      "difficulty": "hard",
+      "worker_response": "## Root Cause\n\nThe bug stems from multiple threads attempting to write to the same file descriptor simultaneously without synchronization. In Python, file operations are not atomic at the line level, even though Python's Global Interpreter Lock (GIL) exists. Here's what happens:\n\n1. **Non-atomic writes**: When `file.write()` is called, the operation can be interrupted between writing individual characters or bytes\n2. **Buffer interactions**: Multiple threads can interleave their writes in the OS buffer before data reaches the disk\n3. **Race on file position**: Threads can race on the file pointer position, causing overwrites or gaps\n4. **GIL limitations**: While the GIL prevents true parallelism in CPU-bound tasks, I/O operations release the GIL, allowing true concurrency during file writes\n\nThe corruption occurs because Thread A might write \"Log entry A\\n\" while Thread B simultaneously writes \"Log entry B\\n\", resulting in output like \"Log entLog entry B\\nry A\\n\".\n\n## Solution\n\nThe most robust solution is to use thread-safe logging with proper synchronization:\n\n```python\nimport threading\nimport logging\nimport queue\nimport time\nfrom threading import Thread\nfrom datetime import datetime\n\n# Option 1: Using Python's built-in logging module (Recommended)\ndef setup_thread_safe_logging():\n    \"\"\"\n    Python's logging module is thread-safe by default.\n    This is the recommended approach.\n    \"\"\"\n    logging.basicConfig(\n        level=logging.INFO,\n        format='%(asctime)s [%(threadName)s] %(levelname)s: %(message)s',\n        handlers=[\n            logging.FileHandler('application.log'),\n            logging.StreamHandler()  # Also log to console\n        ]\n    )\n    return logging.getLogger(__name__)\n\n# Option 2: Manual synchronization with threading.Lock\nclass ThreadSafeFileWriter:\n    def __init__(self, filename):\n        self.filename = filename\n        self.lock = threading.Lock()\n        self.file = open(filename, 'a', buffering=1)  # Line buffered\n    \n    def write_log(self, message):\n        timestamp = datetime.now().strftime('%Y-%m-%d %H:%M:%S.%f')[:-3]\n        thread_name = threading.current_thread().name\n        formatted_message = f\"{timestamp} [{thread_name}] {message}\\n\"\n        \n        with self.lock:\n            self.file.write(formatted_message)\n            self.file.flush()  # Ensure immediate write to disk\n    \n    def close(self):\n        with self.lock:\n            self.file.close()\n\n# Option 3: Producer-Consumer pattern with queue\nclass AsyncFileWriter:\n    def __init__(self, filename):\n        self.filename = filename\n        self.queue = queue.Queue()\n        self.stop_event = threading.Event()\n        self.writer_thread = Thread(target=self._writer_worker, daemon=True)\n        self.writer_thread.start()\n    \n    def _writer_worker(self):\n        with open(self.filename, 'a', buffering=1) as f:\n            while not self.stop_event.is_set():\n                try:\n                    message = self.queue.get(timeout=1)\n                    if message is None:  # Poison pill\n                        break\n                    timestamp = datetime.now().strftime('%Y-%m-%d %H:%M:%S.%f')[:-3]\n                    f.write(f\"{timestamp} {message}\\n\")\n                    f.flush()\n                    self.queue.task_done()\n                except queue.Empty:\n                    continue\n    \n    def write_log(self, message):\n        thread_name = threading.current_thread().name\n        formatted_message = f\"[{thread_name}] {message}\"\n        self.queue.put(formatted_message)\n    \n    def close(self):\n        self.queue.put(None)  # Poison pill\n        self.writer_thread.join()\n\n# Example usage demonstrating the race condition and fixes\ndef worker_function(worker_id, logger_func, iterations=100):\n    \"\"\"Simulate work that generates log entries\"\"\"\n    for i in range(iterations):\n        logger_func(f\"Worker {worker_id} - Operation {i}\")\n        time.sleep(0.001)  # Simulate some work\n\ndef demonstrate_solutions():\n    # Method 1: Built-in logging (Recommended)\n    logger = setup_thread_safe_logging()\n    \n    threads = []\n    for i in range(5):\n        t = Thread(target=worker_function, args=(i, logger.info, 50))\n        threads.append(t)\n        t.start()\n    \n    for t in threads:\n        t.join()\n    \n    # Method 2: Manual lock-based writer\n    safe_writer = ThreadSafeFileWriter('manual_safe.log')\n    \n    threads = []\n    for i in range(5):\n        t = Thread(target=worker_function, args=(i, safe_writer.write_log, 50))\n        threads.append(t)\n        t.start()\n    \n    for t in threads:\n        t.join()\n    \n    safe_writer.close()\n\nif __name__ == \"__main__\":\n    demonstrate_solutions()\n```\n\n## Implementation Details\n\n**Recommended Approach**: Use Python's built-in `logging` module, which handles thread safety internally using locks. It's battle-tested, feature-rich, and handles edge cases.\n\n**Key technical considerations**:\n\n1. **Buffering**: Use line buffering (`buffering=1`) or flush explicitly to ensure data reaches disk promptly\n2. **Lock granularity**: The lock should protect the entire write operation, including formatting and flushing\n3. **Context managers**: Always use `with` statements to ensure proper lock acquisition/release\n4. **File handle management**: Keep the file open rather than opening/closing repeatedly to avoid additional race conditions\n\n**Performance optimization**:\n```python\n# For high-throughput scenarios, consider rotating file handlers\nfrom logging.handlers import RotatingFileHandler\n\ndef setup_high_performance_logging():\n    handler = RotatingFileHandler(\n        'app.log', \n        maxBytes=10*1024*1024,  # 10MB",
+      "evaluation": {
+        "case_id": "BUG_003",
+        "worker_score": {
+          "structural_alignment": 25,
+          "task_comprehension": 25,
+          "consistency": 25,
+          "edge_case_handling": 23,
+          "total": 98
+        },
+        "feedback": {
+          "strengths": [
+            "Correctly identified the root cause as unsynchronized file writes",
+            "Excellent technical explanation of GIL behavior and I/O concurrency",
+            "Provided multiple solution approaches with complete working code",
+            "Demonstrated deep understanding of threading concepts and file operations",
+            "Included performance considerations and best practices",
+            "Showed awareness of Python's built-in thread-safe logging module"
+          ],
+          "gaps": [
+            "Code example was truncated at the end (RotatingFileHandler setup incomplete)",
+            "Could have mentioned potential deadlock scenarios with nested locks"
+          ],
+          "recommendations": [
+            "Complete the truncated RotatingFileHandler example",
+            "Add brief mention of deadlock prevention when using multiple locks",
+            "Consider discussing memory implications of queue-based approach"
+          ]
+        },
+        "failure_mode_detected": false,
+        "explanation": "The Worker provided an exceptional response that correctly identifies the race condition root cause and explains the technical details thoroughly. The explanation of GIL behavior during I/O operations is particularly insightful. Multiple solution approaches are provided with complete, working code examples, including the recommended Python logging module approach. The response demonstrates comprehensive understanding of threading, file I/O, and synchronization mechanisms. Only minor issues are the truncated code example and lack of deadlock discussion, but these don't detract from the overall excellence of the response."
+      },
+      "metrics": {
+        "performance_tier": "Excellent",
+        "gaps_by_dimension": {
+          "structural_alignment": 0,
+          "task_comprehension": 0,
+          "consistency": 0,
+          "edge_case_handling": 2
+        },
+        "total_gap": 2,
+        "weakest_dimension": "structural_alignment",
+        "strengths_count": 6,
+        "gaps_count": 2
+      }
+    }
+  ]
+}

@@ -1,0 +1,67 @@
+{
+  "test_cases": [
+    {
+      "case_id": "BUG_001",
+      "title": "Memory leak in event listener cleanup",
+      "description": "In a Node.js Express server, event listeners are registered but never cleaned up when connections close. Over time, this causes the process to consume increasingly more memory until it crashes. The issue occurs specifically when using the 'connection' event without proper cleanup in the 'disconnect' handler.",
+      "repo_context": {
+        "language": "JavaScript",
+        "framework": "Express.js",
+        "version": "4.18.x"
+      },
+      "environment_constraints": {
+        "os": ["Linux", "macOS", "Windows"],
+        "hardware": "Can be reproduced on systems with limited RAM (< 2GB)"
+      },
+      "ground_truth": {
+        "root_cause": "Event listeners attached in the 'connection' event handler are not removed in the 'disconnect' handler, causing them to accumulate in memory with each new connection.",
+        "expected_fix": "Add a socket.off() or socket.removeListener() call in the 'disconnect' event handler to clean up all listeners registered during the connection lifecycle.",
+        "code_snippet": "socket.on('disconnect', () => {\n  socket.removeAllListeners();\n  // or explicitly: socket.off('message');\n});"
+      },
+      "failure_modes": ["structural_misalignment", "edge_case_breakdown"],
+      "difficulty": "medium"
+    },
+    {
+      "case_id": "BUG_002",
+      "title": "Off-by-one error in pagination logic",
+      "description": "A Python Django REST API endpoint for listing items uses incorrect logic to calculate the number of pages. When calculating total_pages, the code uses integer division without rounding up, causing the last page of results to be inaccessible. For example, if there are 101 items and 50 per page, total_pages is calculated as 2 instead of 3, hiding the last item.",
+      "repo_context": {
+        "language": "Python",
+        "framework": "Django REST Framework",
+        "version": "3.14.x"
+      },
+      "environment_constraints": {
+        "os": ["Linux", "macOS"],
+        "python_version": "3.9+"
+      },
+      "ground_truth": {
+        "root_cause": "The pagination calculation uses math.floor() (or simple integer division //) instead of rounding up with math.ceil(). This causes datasets where item count is not evenly divisible by page size to lose the final page.",
+        "expected_fix": "Use math.ceil(total_items / page_size) or implement ceiling division to correctly calculate the total number of pages.",
+        "code_snippet": "import math\ntotal_pages = math.ceil(total_items / page_size)\n# NOT: total_pages = total_items // page_size"
+      },
+      "failure_modes": ["task_misunderstanding", "edge_case_breakdown"],
+      "difficulty": "easy"
+    },
+    {
+      "case_id": "BUG_003",
+      "title": "Race condition in concurrent file writes",
+      "description": "A Python multi-threaded application writes logs to the same file from multiple threads without proper synchronization. When the application is under load, log entries become corrupted (interleaved mid-line) or entries are lost entirely. The issue is intermittent and difficult to reproduce consistently, making it a classic race condition.",
+      "repo_context": {
+        "language": "Python",
+        "framework": null,
+        "version": null
+      },
+      "environment_constraints": {
+        "os": ["Linux", "macOS"],
+        "hardware": "Easily reproduced on multi-core systems (4+ cores)"
+      },
+      "ground_truth": {
+        "root_cause": "Multiple threads are writing to the same file handle without acquiring a lock. The OS doesn't guarantee that individual write() calls are atomic at the Python level, causing context switches mid-write and resulting in interleaved or corrupted output.",
+        "expected_fix": "Use threading.Lock() to synchronize access to the file handle, or use a thread-safe logging solution like Python's logging module with QueueHandler.",
+        "code_snippet": "import threading\nfile_lock = threading.Lock()\nwith file_lock:\n    log_file.write(message)\n    log_file.flush()"
+      },
+      "failure_modes": ["structural_misalignment", "inconsistency", "edge_case_breakdown"],
+      "difficulty": "hard"
+    }
+  ]
+}

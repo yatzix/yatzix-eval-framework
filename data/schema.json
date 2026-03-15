@@ -1,0 +1,87 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Golden Dataset Test Case",
+  "type": "object",
+  "properties": {
+    "case_id": {
+      "type": "string",
+      "description": "Unique identifier for the test case (e.g., 'BUG_001')"
+    },
+    "title": {
+      "type": "string",
+      "description": "Brief title of the bug/issue"
+    },
+    "description": {
+      "type": "string",
+      "description": "Full bug description as it would appear in a real GitHub issue"
+    },
+    "repo_context": {
+      "type": "object",
+      "properties": {
+        "language": {
+          "type": "string",
+          "description": "Programming language (e.g., 'Python', 'JavaScript', 'C++')"
+        },
+        "framework": {
+          "type": "string",
+          "description": "Framework or library if applicable"
+        },
+        "version": {
+          "type": "string",
+          "description": "Version of the framework/library"
+        }
+      },
+      "required": ["language"]
+    },
+    "environment_constraints": {
+      "type": "object",
+      "properties": {
+        "os": {
+          "type": "array",
+          "items": {"type": "string"},
+          "description": "Operating systems where the bug occurs (e.g., ['macOS 12+', 'Linux'])"
+        },
+        "python_version": {
+          "type": "string",
+          "description": "Python version if applicable"
+        },
+        "hardware": {
+          "type": "string",
+          "description": "Hardware constraints (e.g., 'requires GPU', 'ARM64')"
+        }
+      }
+    },
+    "ground_truth": {
+      "type": "object",
+      "properties": {
+        "root_cause": {
+          "type": "string",
+          "description": "The actual root cause of the bug"
+        },
+        "expected_fix": {
+          "type": "string",
+          "description": "The correct solution or explanation"
+        },
+        "code_snippet": {
+          "type": "string",
+          "description": "Code showing the fix (if applicable)"
+        }
+      },
+      "required": ["root_cause", "expected_fix"]
+    },
+    "failure_modes": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": ["structural_misalignment", "task_misunderstanding", "inconsistency", "edge_case_breakdown"]
+      },
+      "description": "Which failure modes this test case could expose"
+    },
+    "difficulty": {
+      "type": "string",
+      "enum": ["easy", "medium", "hard"],
+      "description": "Difficulty level for prioritizing test cases"
+    }
+  },
+  "required": ["case_id", "title", "description", "repo_context", "ground_truth", "failure_modes"]
+}
