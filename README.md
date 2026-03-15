@@ -317,5 +317,3 @@ For questions or issues:
 - Review test cases in `/data`
 
 ---
-
-**Questions about evaluation frameworks?** This project demonstrates empirical, systematic LLM testing without subjective bias. Perfect for portfolios targeting Prompt Engineer or AI Evaluation roles at places like Anthropic.
